@@ -23,6 +23,7 @@ services:
       - "9090:9090"
     volumes:
       - ./data/raw:/data/raw:ro
+      - ./data/predictions:/data/predictions
     environment:
       - PADDLEOCR_URL=http://parser_paddleocr:8100/parse
       - LOG_LEVEL=INFO

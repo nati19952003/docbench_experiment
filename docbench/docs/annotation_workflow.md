@@ -37,6 +37,10 @@ make import
 
 # 4. Run full pipeline (export -> convert -> autofill -> validate -> build GT)
 make pipeline
+
+# 5. (Phase 1) Build correction log and view analysis report
+python scripts/build_corrections.py
+python scripts/correction_summary.py
 ```
 
 ## Step 1: Start Services
@@ -96,6 +100,8 @@ make all-services
 
 That's it. No code changes needed — each user creates their own account on their own Label Studio instance.
 
+> **Phase 1 — Prediction Logging:** Once the ML backend is connected, every time a task is loaded in Label Studio the backend automatically saves an immutable prediction snapshot to `data/predictions/{task_id}_{timestamp}.json`. These snapshots are used later by `scripts/build_corrections.py` to compare model output against what the human actually submitted.
+
 ## Step 3: Register and Import Documents
 
 ```bash
@@ -129,6 +135,8 @@ Open a task in Label Studio. PaddleOCR predictions appear automatically — boun
 5. Delete any false detections
 6. Click **Submit**
 
+> **Phase 1 — Snapshot timing:** The prediction snapshot is saved the moment Label Studio calls `/predict` (i.e. when you first open a task). Your edits are not recorded in the snapshot — only the original model output is. The human-corrected version is captured later during `make export`.
+
 ### Annotation order matters
 
 The order regions appear in Label Studio becomes the reading order. Reorder if needed (top to bottom, left to right).
@@ -158,6 +166,34 @@ This runs 5 steps automatically:
 
 Output: `data/ground_truth/docbench_gt.json`
 
+### Phase 1: Build Correction Log
+
+After running the pipeline, build the correction intelligence log:
+
+```bash
+# Compare model predictions vs human annotations
+# Appends to data/corrections/corrections.jsonl (safe to re-run)
+python scripts/build_corrections.py
+
+# Print correction analysis report
+python scripts/correction_summary.py
+```
+
+The report shows per-task and per-region metrics:
+
+| Metric | Description |
+|---|---|
+| Correction rate | % of predicted regions the human changed |
+| OCR errors | Text was corrected |
+| Label errors | Class label was changed |
+| BBox errors | Bounding box was meaningfully moved/resized |
+| Missing regions | Model predicted a region the human deleted |
+| Added regions | Human added a region the model missed |
+| Top label swaps | Most frequent predicted → corrected label pairs |
+| Top corrected tokens | Words most often introduced by human correction |
+
+`build_corrections.py` is idempotent — re-running skips tasks already in the log. Delete `data/corrections/corrections.jsonl` to reprocess from scratch.
+
 ### Selective Ground Truth
 
 You can choose which documents to include in the ground truth:
@@ -178,7 +214,7 @@ python scripts/build_ground_truth.py --annotated-only
 DocBench auto-detects document language during the autofill step using Unicode character analysis. 
 Language is set at the page level (`page_info.attributes.language`) and propagated to all text block and table attributes automatically.
 
-## Step 6: Evaluate a Parser
+## Step 7: Evaluate a Parser
 
 Point your parser at `data/raw/` images, compare predictions against `data/ground_truth/docbench_gt.json`.
 

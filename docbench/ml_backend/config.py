@@ -9,6 +9,9 @@ PADDLEOCR_TIMEOUT = float(os.getenv("PADDLEOCR_TIMEOUT", "120.0"))
 # Local path where page images are mounted (shared volume with Label Studio)
 IMAGE_DIR = os.getenv("IMAGE_DIR", "/data/raw")
 
+# Directory where prediction snapshots are written (Phase 1 correction logging)
+PREDICTIONS_DIR = os.getenv("PREDICTIONS_DIR", "/data/predictions")
+
 # PP-DocLayoutV3 labels → DocBench/OmniDocBench category_type mapping
 LABEL_MAP: dict[str, str] = {
     # Primary mappings (most common PaddleOCR block_label values)

@@ -164,3 +164,99 @@ No code changes needed. Each user gets their own Label Studio account on their i
 ## Schema Reference
 
 Full definition: `schemas/ground_truth_schema.json`
+
+---
+
+## Phase 1: Prediction Logging & Correction Analysis
+
+DocBench includes a structured correction intelligence layer that automatically
+records what the model predicted and what the human changed, building an
+auditable, training-ready correction dataset over time.
+
+### How It Works
+
+```
+Label Studio loads task
+      │  POST /predict
+      ▼
+ML Backend calls PaddleOCR → converts result → saves snapshot to data/predictions/
+      │
+      └─ (human corrects in Label Studio, clicks Submit)
+
+make pipeline         ← export + convert + autofill + validate + build GT
+      │
+python scripts/build_corrections.py   ← match snapshots vs human annotations
+      │  output: data/corrections/corrections.jsonl  (append-only)
+      │
+python scripts/correction_summary.py  ← print metrics report
+```
+
+### Step-by-step
+
+```bash
+# 1. Normal pipeline (exports annotations, builds ground truth)
+make pipeline
+
+# 2. Build correction records (append-only, safe to re-run)
+python scripts/build_corrections.py
+
+# 3. Print correction analysis report
+python scripts/correction_summary.py
+```
+
+### Prediction Snapshots (`data/predictions/`)
+
+Every time Label Studio loads a task, the ML backend saves an immutable snapshot:
+
+```
+data/predictions/{task_id}_{timestamp}.json
+```
+
+Each file contains:
+
+| Field | Description |
+|---|---|
+| `task_id` | Label Studio task ID |
+| `document_id` | Document stem (e.g. `fiscal_page_001`) |
+| `page_number` | Page number (parsed from filename) |
+| `model_version` | Model identifier (e.g. `paddleocr-v3`) |
+| `timestamp` | UTC ISO-8601 timestamp |
+| `image_path` | Source image filename |
+| `ls_results` | Full Label Studio prediction (rectangles + text) |
+| `raw_paddleocr` | Raw PaddleOCR parser response |
+
+Files are never overwritten. A new file is written on every `/predict` call.
+
+### Correction Records (`data/corrections/corrections.jsonl`)
+
+Each line is a JSON record for one region pair:
+
+| Field | Description |
+|---|---|
+| `task_id` | Label Studio task ID |
+| `doc_id` | Document identifier |
+| `model_version` | Model that made the prediction |
+| `timestamp` | Prediction snapshot timestamp |
+| `error_type` | See table below |
+| `image_path` | Source image filename |
+| `predicted_region` | Model's region (label, bbox %, text) |
+| `corrected_region` | Human's final region |
+| `diff_summary` | `label_changed`, `text_changed`, `bbox_changed`, `iou`, `char_edit_distance` |
+
+**Error types:**
+
+| Type | Meaning |
+|---|---|
+| `no_correction` | Region accepted as-is |
+| `ocr_error` | Text was changed |
+| `label_error` | Class label was changed (label takes priority over text) |
+| `bbox_error` | Box was moved/resized significantly (IoU < 0.9) |
+| `missing_region` | Model detected a region the human removed |
+| `added_region` | Human added a region the model missed |
+
+### Notes
+
+- `build_corrections.py` is **idempotent** — re-running skips already-logged task IDs.
+- Tasks with no matching snapshot (annotated before Phase 1 was deployed) are skipped with a warning.
+- The JSONL log is append-only; delete it to reprocess from scratch.
+- IoU match threshold: **0.5** (configurable in `scripts/build_corrections.py`).
